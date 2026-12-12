@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colorwork Chart Follower</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --panel: #ffffff; --ink: #2b2a27; --muted: #7a756b;
+    --line: #e3ded3; --accent: #1f6feb; --accent-soft: #dbe8fd;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink); background: var(--bg);
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; margin: 0 10px 0 0; font-weight: 650; }
+  #fileName { color: var(--muted); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+  button {
+    font: inherit; padding: 5px 11px; border: 1px solid #cfc8ba; border-radius: 6px;
+    background: #fff; color: var(--ink); cursor: pointer;
+  }
+  button:hover { background: #f3efe6; }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.primary:hover { background: #45433e; }
+  .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+  #zoomLabel { min-width: 44px; text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  aside {
+    width: 230px; flex: none; background: var(--panel); border-right: 1px solid var(--line);
+    padding: 14px; overflow: auto;
+  }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
+  #legend { list-style: none; margin: 0 0 12px; padding: 0; }
+  #legend li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  #legend input[type=color] {
+    width: 30px; height: 30px; padding: 0; border: 1px solid #bbb; border-radius: 5px;
+    cursor: pointer; background: none; flex: none;
+  }
+  #legend input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  #legend input[type=color]::-webkit-color-swatch { border: none; border-radius: 4px; }
+  #legend .name { font-weight: 600; word-break: break-all; }
+  #legend .count { color: var(--muted); margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .keys { margin-top: 18px; font-size: 12px; color: var(--muted); }
+  .keys div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+  kbd {
+    font: 11px/1 ui-monospace, Consolas, monospace; padding: 3px 5px; border: 1px solid #cfc8ba;
+    border-bottom-width: 2px; border-radius: 4px; background: #faf8f3; color: var(--ink);
+  }
+
+  #chartWrap { flex: 1; overflow: auto; position: relative; outline: none; }
+  #chart { display: block; margin: 16px; cursor: pointer; }
+
+  #empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  #empty .card {
+    max-width: 560px; background: var(--panel); border: 2px dashed #cfc8ba; border-radius: 12px; padding: 28px 32px;
+  }
+  #empty h2 { margin: 0 0 8px; font-size: 20px; }
+  #empty ul { padding-left: 20px; margin: 8px 0 18px; }
+  #empty li { margin: 4px 0; }
+  #empty code { background: #f1ede4; padding: 1px 5px; border-radius: 4px; }
+  body.dragging #chartWrap { background: var(--accent-soft); }
+
+  footer {
+    background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px;
+    display: flex; flex-direction: column; gap: 6px; min-height: 40px;
+  }
+  #statusMain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #statusMain .pct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .sw {
+    display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.35);
+    vertical-align: -2px;
+  }
+  #strip { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  #strip .lbl { color: var(--muted); font-size: 12px; margin-right: 4px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 4px; font-size: 12px;
+    border: 1px solid var(--line); border-radius: 999px; background: #fff; font-variant-numeric: tabular-nums;
+  }
+  .chip.done { opacity: .4; }
+  .chip.cur { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); font-weight: 700; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%);
+    background: #b3261e; color: #fff; padding: 10px 16px; border-radius: 8px; max-width: 90vw;
+    box-shadow: 0 6px 20px rgba(0,0,0,.2); display: none; z-index: 10;
+  }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; }
+  .toggle input { width: 16px; height: 16px; accent-color: var(--ink); cursor: pointer; }
+  #legend select { font: inherit; font-size: 12px; padding: 1px 2px; border: 1px solid #cfc8ba; border-radius: 4px; max-width: 80px; }
+  #legend .pair { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); margin: -2px 0 4px 38px; }
+  .side-badge { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .side-badge.front { background: #e6f2e8; color: #2d6a3a; }
+  .side-badge.back { background: #2b2a27; color: #fff; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Colorwork Chart Follower</h1>
+  <span id="fileName"></span>
+  <button class="primary" id="openBtn" title="Open a .csv or .xlsx pattern">Open pattern…</button>
+  <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xlsm" hidden>
+  <span class="sep"></span>
+  <button id="zoomOut" title="Zoom out (-)">−</button>
+  <span id="zoomLabel">24px</span>
+  <button id="zoomIn" title="Zoom in (+)">+</button>
+  <button id="zoomFit" title="Fit chart to window">Fit</button>
+  <span class="sep"></span>
+  <label class="toggle" title="Alternate rows are worked in opposite directions and in reversed colors">
+    <input type="checkbox" id="dkToggle"> Double knit
+  </label>
+  <span class="sep"></span>
+  <button id="resetBtn" title="Clear progress for this pattern">Reset progress</button>
+</header>
+
+<main>
+  <aside id="side" class="hidden">
+    <h2>Colors</h2>
+    <ul id="legend"></ul>
+    <div class="hint">Click a swatch to change its color.</div>
+    <button id="resetColors" class="hidden" style="margin-top:8px">Reset colors</button>
+    <div class="keys">
+      <h2>Keys</h2>
+      <div><span>Next stitch</span><span><kbd>→</kbd> <kbd>Space</kbd></span></div>
+      <div><span>Previous stitch</span><span><kbd>←</kbd></span></div>
+      <div><span>Finish row / next row</span><span><kbd>↑</kbd></span></div>
+      <div><span>Back one row</span><span><kbd>↓</kbd></span></div>
+      <div><span>Start / end of row</span><span><kbd>Home</kbd> <kbd>End</kbd></span></div>
+      <div><span>Zoom</span><span><kbd>+</kbd> <kbd>−</kbd></span></div>
+      <div><span>Jump to a stitch</span><span>click it</span></div>
+    </div>
+  </aside>
+
+  <div id="chartWrap" tabindex="0">
+    <canvas id="chart" class="hidden"></canvas>
+    <div id="empty">
+      <div class="card">
+        <h2>Open a colorwork pattern</h2>
+        <p>Drop a <b>.csv</b> or <b>.xlsx</b> file here, or use <b>Open pattern…</b>. Each spreadsheet cell is one stitch:</p>
+        <ul>
+          <li>Type a short <b>code</b> per color, like <code>A</code>, <code>B</code>, <code>MC</code> or <code>CC1</code>. You can pick each code's color in the app.</li>
+          <li>Or type a color directly: <code>#C0392B</code>, <code>navy</code>…</li>
+          <li>Or (Excel only) leave cells empty and just <b>paint them with fill colors</b>.</li>
+        </ul>
+        <p class="hint">The sheet's top row is the top of the chart. Row 1 is the bottom row, and stitches read left to right.
+          Progress is saved in this browser automatically.</p>
+        <button id="sampleBtn">Try a sample pattern</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div id="statusMain"><span class="hint">No pattern loaded.</span></div>
+  <div id="strip"></div>
+</footer>
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ---------------- constants ---------------- */
+const PALETTE = ['#EFE6D2', '#B5342F', '#2F4B7C', '#D9A441', '#4F7A55', '#7A5C99',
+                 '#5FA8B8', '#8B5A3C', '#D98BA6', '#333333', '#9AA5B1', '#E07B39'];
+const BLANK = '';            // key used for empty cells
+const ZOOM_MIN = 6, ZOOM_MAX = 72;
+
+const SAMPLE = [
+  'CACACACACACACACACACA',
+  'AAAAAAAAAAAAAAAAAAAA',
+  'AAAABBBAAAAAABBBAAAA',
+  'AAABBBBBAAAABBBBBAAA',
+  'AABBBBBBBAABBBBBBBAA',
+  'AABBBBBBBBBBBBBBBBAA',
+  'AABBBBBBBBBBBBBBBBAA',
+  'AAABBBBBBBBBBBBBBAAA',
+  'AAAABBBBBBBBBBBBAAAA',
+  'AAAAABBBBBBBBBBAAAAA',
+  'AAAAAABBBBBBBBAAAAAA',
+  'AAAAAAABBBBBBAAAAAAA',
+  'AAAAAAAABBBBAAAAAAAA',
+  'AAAAAAAAABBAAAAAAAAA',
+  'AAAAAAAAAAAAAAAAAAAA',
+  'ACACACACACACACACACAC',
+];
+
+// Excel's legacy indexed color palette (0-63)
+const INDEXED = ('000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF ' +
+  '000000 FFFFFF FF0000 00FF00 0000FF FFFF00 FF00FF 00FFFF ' +
+  '800000 008000 000080 808000 800080 008080 C0C0C0 808080 ' +
+  '9999FF 993366 FFFFCC CCFFFF 660066 FF8080 0066CC CCCCFF ' +
+  '000080 FF00FF FFFF00 00FFFF 800080 800000 008080 0000FF ' +
+  '00CCFF CCFFFF CCFFCC FFFF99 99CCFF FF99CC CC99FF FFCC99 ' +
+  '3366FF 33CCCC 99CC00 FFCC00 FF9900 FF6600 666699 969696 ' +
+  '003366 339966 003300 333300 993300 993366 333399 333333').split(' ');
+// Default Office theme, in Excel's theme-index order (lt1, dk1, lt2, dk2, accent1-6, hlink, folHlink)
+const DEFAULT_THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '4472C4', 'ED7D31',
+                       'A5A5A5', 'FFC000', '5B9BD5', '70AD47', '0563C1', '954F72'];
+
+/* ---------------- state ---------------- */
+let pat = null;   // { name, rows, cols, keys[r][c], defaults{key:color}, counts{key:n}, legend[keys] }
+const st = { p: 0, colors: {}, zoom: 24, dk: false, pairs: {} };
+let geom = null;  // last drawn geometry, for click hit-testing
+
+const $ = id => document.getElementById(id);
+const cv = $('chart'), ctx = cv.getContext('2d'), wrap = $('chartWrap');
+
+/* ---------------- color helpers ---------------- */
+const colorCtx = document.createElement('canvas').getContext('2d');
+function toHex(c) {
+  colorCtx.fillStyle = '#000000';
+  colorCtx.fillStyle = c;
+  const v = colorCtx.fillStyle;              // normalized: '#rrggbb' or 'rgba(...)'
+  if (v.startsWith('#')) return v;
+  const m = v.match(/[\d.]+/g);
+  return m ? '#' + m.slice(0, 3).map(n => (+n).toString(16).padStart(2, '0')).join('') : '#000000';
+}
+function isColorLiteral(v) {
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v)) return true;
+  return /^[a-z]{3,}$/i.test(v) && CSS.supports('color', v);
+}
+function luminance(hex) {
+  const n = parseInt(toHex(hex).slice(1), 16);
+  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+}
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn);
+  let h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+function hslToHex(h, s, l) {
+  const f = t => {
+    t = (t + 1) % 1;
+    const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const c = s === 0 ? [l, l, l] : [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+  return c.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+function applyTint(hex, tint) {
+  const n = parseInt(hex, 16);
+  let [h, s, l] = rgbToHsl(n >> 16, (n >> 8) & 255, n & 255);
+  l = tint < 0 ? l * (1 + tint) : l * (1 - tint) + tint;
+  return hslToHex(h, s, l);
+}
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* ---------------- CSV ---------------- */
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/).find(l => l.trim()) || '';
+  const cnt = ch => first.split(ch).length - 1;
+  const d = [',', ';', '\t'].reduce((best, ch) => cnt(ch) > cnt(best) ? ch : best, ',');
+  const rows = [];
+  let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === d) { row.push(f); f = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = '';
+    } else f += ch;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  // A file of plain letter rows ("AABBA") with no separators: one character per stitch.
+  const nonEmpty = rows.filter(r => r.join('').trim());
+  if (nonEmpty.length && nonEmpty.every(r => r.length === 1) && nonEmpty.some(r => r[0].trim().length > 1)
+      && nonEmpty.every(r => !/\s/.test(r[0].trim()))) {
+    return rows.map(r => r[0].trim().split(''));
+  }
+  return rows;
+}
+
+/* ---------------- XLSX (no library: zip + XML) ---------------- */
+async function unzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error("This doesn't look like an .xlsx file.");
+  const n = dv.getUint16(eocd + 10, true);
+  let off = dv.getUint32(eocd + 16, true);
+  const files = {};
+  for (let i = 0; i < n && dv.getUint32(off, true) === 0x02014b50; i++) {
+    const nl = dv.getUint16(off + 28, true), el = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+    files[dec.decode(u8.subarray(off + 46, off + 46 + nl))] = {
+      method: dv.getUint16(off + 10, true), csize: dv.getUint32(off + 20, true), lho: dv.getUint32(off + 42, true),
+    };
+    off += 46 + nl + el + cl;
+  }
+  return async name => {
+    const f = files[name];
+    if (!f) return null;
+    const start = f.lho + 30 + dv.getUint16(f.lho + 26, true) + dv.getUint16(f.lho + 28, true);
+    const data = u8.subarray(start, start + f.csize);
+    if (f.method === 0) return dec.decode(data);
+    if (f.method !== 8) throw new Error('Unsupported compression in .xlsx file.');
+    const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return dec.decode(await new Response(stream).arrayBuffer());
+  };
+}
+const parseXml = s => new DOMParser().parseFromString(s, 'application/xml');
+const tags = (n, name) => Array.from(n.getElementsByTagNameNS('*', name));
+const kids = (n, name) => Array.from(n.children).filter(e => e.localName === name);
+const attrLocal = (el, local) => { for (const a of el.attributes) if (a.localName === local) return a.value; return null; };
+const colIndex = letters => [...letters].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+
+function readTheme(xmlStr) {
+  if (!xmlStr) return DEFAULT_THEME;
+  const scheme = tags(parseXml(xmlStr), 'clrScheme')[0];
+  if (!scheme) return DEFAULT_THEME;
+  const list = Array.from(scheme.children).map(el => {
+    const s = tags(el, 'srgbClr')[0], sys = tags(el, 'sysClr')[0];
+    return s ? s.getAttribute('val') : sys ? sys.getAttribute('lastClr') : null;
+  });
+  if (list.length < 4) return DEFAULT_THEME;
+  const out = [list[1], list[0], list[2], list[3], ...list.slice(4)];   // dk1/lt1 and dk2/lt2 swap
+  return out.map((c, i) => c || DEFAULT_THEME[i]);
+}
+function resolveColor(el, theme) {
+  if (!el) return null;
+  let hex = null;
+  const rgb = el.getAttribute('rgb'), th = el.getAttribute('theme'), ix = el.getAttribute('indexed');
+  if (rgb) hex = rgb.slice(-6);
+  else if (th != null) hex = theme[+th] || null;
+  else if (ix != null) hex = INDEXED[+ix] || null;
+  if (!hex) return null;
+  const tint = parseFloat(el.getAttribute('tint') || '0');
+  if (tint) hex = applyTint(hex, tint);
+  return '#' + hex.toUpperCase();
+}
+
+async function parseXLSX(buf) {
+  const get = await unzip(buf);
+
+  // first worksheet
+  let sheetPath = 'xl/worksheets/sheet1.xml';
+  const wb = await get('xl/workbook.xml'), rels = await get('xl/_rels/workbook.xml.rels');
+  if (wb && rels) {
+    const sheet = tags(parseXml(wb), 'sheet')[0];
+    const rid = sheet && attrLocal(sheet, 'id');
+    const rel = tags(parseXml(rels), 'Relationship').find(r => r.getAttribute('Id') === rid);
+    if (rel) {
+      const t = rel.getAttribute('Target');
+      sheetPath = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, '');
+    }
+  }
+
+  // shared strings
+  const strings = [];
+  const sst = await get('xl/sharedStrings.xml');
+  if (sst) for (const si of tags(parseXml(sst), 'si')) strings.push(tags(si, 't').map(t => t.textContent).join(''));
+
+  // style index -> fill color
+  const theme = readTheme(await get('xl/theme/theme1.xml'));
+  const xfFill = [];
+  const sty = await get('xl/styles.xml');
+  if (sty) {
+    const doc = parseXml(sty), fillColors = [];
+    const fillsEl = tags(doc, 'fills')[0];
+    if (fillsEl) for (const f of kids(fillsEl, 'fill')) {
+      let col = null;
+      const pf = kids(f, 'patternFill')[0], gf = kids(f, 'gradientFill')[0];
+      if (pf) {
+        const fg = kids(pf, 'fgColor')[0], bg = kids(pf, 'bgColor')[0];
+        const pt = pf.getAttribute('patternType') || (fg ? 'solid' : 'none');
+        if (pt !== 'none') col = resolveColor(fg, theme) || (pt !== 'solid' ? resolveColor(bg, theme) : null);
+      } else if (gf) {
+        col = resolveColor(tags(gf, 'color')[0], theme);
+      }
+      fillColors.push(col);
+    }
+    const cellXfs = tags(doc, 'cellXfs')[0];
+    if (cellXfs) for (const xf of kids(cellXfs, 'xf')) xfFill.push(fillColors[+(xf.getAttribute('fillId') || 0)] || null);
+  }
+
+  // cells
+  const sheetXml = await get(sheetPath);
+  if (!sheetXml) throw new Error('Could not find the first worksheet in this .xlsx file.');
+  const values = [], fills = [];
+  let nextRow = 0;
+  for (const row of tags(parseXml(sheetXml), 'row')) {
+    const ra = row.getAttribute('r');
+    const r = ra ? +ra - 1 : nextRow;
+    nextRow = r + 1;
+    let nextCol = 0;
+    for (const c of kids(row, 'c')) {
+      const ref = c.getAttribute('r');
+      const ci = ref ? colIndex(ref.match(/^[A-Z]+/)[0]) : nextCol;
+      nextCol = ci + 1;
+      const t = c.getAttribute('t'), vEl = kids(c, 'v')[0];
+      let v = '';
+      if (t === 's') v = vEl ? strings[+vEl.textContent] || '' : '';
+      else if (t === 'inlineStr') v = tags(c, 't').map(x => x.textContent).join('');
+      else if (t !== 'e' && vEl) v = vEl.textContent;
+      const f = xfFill[+(c.getAttribute('s') || 0)] || null;
+      if (v.trim() !== '' || f) {
+        (values[r] ||= [])[ci] = v;
+        (fills[r] ||= [])[ci] = f;
+      }
+    }
+  }
+  return { values, fills };
+}
+
+/* ---------------- pattern model ---------------- */
+function buildPattern(name, values, fills) {
+  fills = fills || [];
+  const val = (r, c) => String((values[r] || [])[c] ?? '').trim();
+  const fil = (r, c) => (fills[r] || [])[c] || null;
+  const R = Math.max(values.length, fills.length);
+  let C = 0;
+  for (let r = 0; r < R; r++) C = Math.max(C, (values[r] || []).length, (fills[r] || []).length);
+
+  // bounding box of non-empty cells
+  let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+    if (val(r, c) || fil(r, c)) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); c0 = Math.min(c0, c); c1 = Math.max(c1, c); }
+  }
+  if (r1 < 0) throw new Error('This file looks empty: no codes, colors or filled cells found.');
+  const rows = r1 - r0 + 1, cols = c1 - c0 + 1;
+  if (rows * cols > 250000) throw new Error(`That pattern is ${cols}×${rows}, which is too large. Is there stray content far away in the sheet?`);
+
+  const keys = [], defaults = {}, counts = {}, kinds = {};
+  for (let r = 0; r < rows; r++) {
+    const row = [];
+    for (let c = 0; c < cols; c++) {
+      const v = val(r0 + r, c0 + c), f = fil(r0 + r, c0 + c);
+      let k;
+      if (v) {
+        if (isColorLiteral(v)) { k = v.toLowerCase(); defaults[k] ??= toHex(v); kinds[k] = 1; }
+        else { k = v; if (defaults[k] == null) defaults[k] = f; kinds[k] = 0; }
+      } else if (f) { k = f; defaults[k] = f; kinds[k] = 2; }
+      else { k = BLANK; defaults[k] = '#FFFFFF'; kinds[k] = 3; }
+      counts[k] = (counts[k] || 0) + 1;
+      row.push(k);
+    }
+    keys.push(row);
+  }
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+  const legend = Object.keys(counts).sort((a, b) => kinds[a] - kinds[b] || natural(a, b));
+  let pi = 0;
+  for (const k of legend) if (defaults[k] == null) defaults[k] = PALETTE[pi++ % PALETTE.length];
+  return { name, rows, cols, keys, defaults, counts, legend, pairs: defaultPairs(legend) };
+}
+const colorOf = k => st.colors[k] || pat.defaults[k];
+
+/* ---------------- double knitting ----------------
+   Odd rows (1, 3, ...) are the front: worked left to right in the chart's colors.
+   Even rows are the back: worked right to left, starting above the last stitch of the
+   previous row, with every color replaced by its partner (A <-> B for two colors).   */
+const isBack = row => st.dk && row % 2 === 0;
+function posOf(p) {                       // linear progress index -> chart row / stitch number
+  const row = Math.floor(p / pat.cols) + 1, i = p % pat.cols;
+  return { row, col: isBack(row) ? pat.cols - i : i + 1 };
+}
+const indexOf = (row, col) => (row - 1) * pat.cols + (isBack(row) ? pat.cols - col : col - 1);
+function defaultPairs(legend) {
+  const ks = legend.filter(k => k !== BLANK), out = {};
+  for (let i = 0; i + 1 < ks.length; i += 2) { out[ks[i]] = ks[i + 1]; out[ks[i + 1]] = ks[i]; }
+  return out;
+}
+const partnerOf = k => st.pairs[k] ?? pat.pairs[k] ?? k;
+const shown = (k, back) => back ? partnerOf(k) : k;   // key as it should be knit on this side
+const labelOf = k => k === BLANK ? 'Empty' : k;
+
+/* ---------------- persistence ---------------- */
+const storeKey = () => `knitchart:${pat.name}:${pat.rows}x${pat.cols}`;
+function save() {
+  try {
+    localStorage.setItem(storeKey(), JSON.stringify({ p: st.p, colors: st.colors, dk: st.dk, pairs: st.pairs }));
+    localStorage.setItem('knitchart:zoom', String(st.zoom));
+  } catch (e) { /* storage full or unavailable */ }
+}
+function loadState() {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { }
+  st.p = Math.min(Math.max(0, (o && o.p) || 0), pat.rows * pat.cols);
+  st.colors = (o && o.colors) || {};
+  st.dk = !!(o && o.dk);
+  st.pairs = (o && o.pairs) || {};
+  $('dkToggle').checked = st.dk;
+}
+
+/* ---------------- drawing ---------------- */
+function draw() {
+  if (!pat) return;
+  const { rows, cols, keys } = pat, s = st.zoom, total = rows * cols, p = st.p;
+  const fs = Math.max(9, Math.min(13, Math.round(s * 0.5)));
+  const digits = String(Math.max(rows, cols)).length;
+  const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12;
+  const x0 = lw, y0 = th, W = lw * 2 + cols * s, H = th * 2 + rows * s;
+  geom = { s, x0, y0 };
+
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  const cur = p < total ? posOf(p) : null;
+  const curRow = cur && cur.row, curCol = cur && cur.col;      // chart row (1 = bottom) / stitch number
+  const back = !!curRow && isBack(curRow);                       // working the back: show reversed colors
+
+  // stitches
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    ctx.fillStyle = colorOf(shown(keys[r][c], back));
+    ctx.fillRect(x0 + c * s, y0 + r * s, s, s);
+  }
+
+  // completed stitches: faded + check mark
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let r = 0; r < rows; r++) {
+    if ((rows - r - 1) * cols >= p) continue;
+    for (let c = 0; c < cols; c++) {
+      if (indexOf(rows - r, c + 1) >= p) continue;
+      const x = x0 + c * s, y = y0 + r * s;
+      ctx.fillStyle = 'rgba(255,255,255,0.58)';
+      ctx.fillRect(x, y, s, s);
+      if (s >= 12) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.38)';
+        ctx.lineWidth = Math.max(1.2, s / 14);
+        ctx.beginPath();
+        ctx.moveTo(x + s * .28, y + s * .52); ctx.lineTo(x + s * .44, y + s * .68); ctx.lineTo(x + s * .72, y + s * .34);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // thin grid lines
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  for (let c = 1; c < cols; c++) if (c % 5) ctx.fillRect(x0 + c * s - 0.5, y0, 1, rows * s);
+  for (let i = 1; i < rows; i++) if ((rows - i) % 5) ctx.fillRect(x0, y0 + i * s - 0.5, cols * s, 1);
+  // thick lines every 5 (from stitch 1 on the left, from row 1 at the bottom) + outer border
+  ctx.fillStyle = '#1d1c1a';
+  const tw = s >= 10 ? 2.5 : 2;
+  for (let c = 0; c <= cols; c++) if (c % 5 === 0 || c === cols) ctx.fillRect(x0 + c * s - tw / 2, y0 - tw / 2, tw, rows * s + tw);
+  for (let i = 0; i <= rows; i++) if ((rows - i) % 5 === 0 || i === 0) ctx.fillRect(x0 - tw / 2, y0 + i * s - tw / 2, cols * s + tw, tw);
+
+  // current row outline + cursor
+  if (curRow) {
+    const ry = y0 + (rows - curRow) * s;
+    ctx.strokeStyle = getCss('--accent');
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x0 - 3, ry - 1.5, cols * s + 6, s + 3);
+    const cx = x0 + (curCol - 1) * s;
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 3.5;
+    ctx.strokeRect(cx - 1.75, ry - 1.75, s + 3.5, s + 3.5);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+    ctx.strokeRect(cx + 0.75, ry + 0.75, s - 1.5, s - 1.5);
+  }
+
+  // numbers
+  const showAll = s >= 14;
+  const label = (n, x, y, align, isCur, text = String(n)) => {
+    ctx.font = `${n % 5 === 0 || isCur ? '700' : '400'} ${fs}px system-ui, "Segoe UI", sans-serif`;
+    ctx.textAlign = align; ctx.textBaseline = 'middle';
+    if (isCur) {
+      const w = ctx.measureText(text).width + 8, h = fs + 6;
+      const bx = align === 'right' ? x - w + 4 : align === 'left' ? x - 4 : x - w / 2;
+      ctx.fillStyle = getCss('--accent');
+      roundRect(bx, y - h / 2, w, h, 4); ctx.fill();
+      ctx.fillStyle = '#fff';
+    } else ctx.fillStyle = n % 5 === 0 ? '#1d1c1a' : '#8a857b';
+    ctx.fillText(text, x, y + 0.5);
+  };
+  for (let r = 0; r < rows; r++) {
+    const n = rows - r, isCur = n === curRow;
+    if (!showAll && n % 5 && n !== 1 && !isCur) continue;
+    const y = y0 + r * s + s / 2;
+    const arrow = isCur && st.dk ? (isBack(n) ? ' ◀' : ' ▶') : '';
+    label(n, x0 - 8, y, 'right', isCur, n + arrow);
+    label(n, x0 + cols * s + 8, y, 'left', isCur, n + arrow);
+  }
+  for (let c = 0; c < cols; c++) {
+    const n = c + 1, isCur = n === curCol;
+    if (!showAll && n % 5 && n !== 1 && !isCur) continue;
+    const x = x0 + c * s + s / 2;
+    label(n, x, th / 2, 'center', isCur);
+    label(n, x, y0 + rows * s + th / 2, 'center', isCur);
+  }
+  $('zoomLabel').textContent = s + 'px';
+}
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+const getCss = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+function scrollToCursor() {
+  if (!pat || !geom || st.p >= pat.rows * pat.cols) return;
+  const { s, x0, y0 } = geom;
+  const { row, col } = posOf(st.p);
+  const x = cv.offsetLeft + x0 + (col - 1) * s, y = cv.offsetTop + y0 + (pat.rows - row) * s;
+  const padX = Math.min(s * 4, wrap.clientWidth / 3), padY = Math.min(s * 3, wrap.clientHeight / 3);
+  if (x - padX < wrap.scrollLeft) wrap.scrollLeft = x - padX;
+  else if (x + s + padX > wrap.scrollLeft + wrap.clientWidth) wrap.scrollLeft = x + s + padX - wrap.clientWidth;
+  if (y - padY < wrap.scrollTop) wrap.scrollTop = y - padY;
+  else if (y + s + padY > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = y + s + padY - wrap.clientHeight;
+}
+
+/* ---------------- status bar ---------------- */
+function swatch(k) { return `<span class="sw" style="background:${esc(colorOf(k))}"></span>`; }
+function updateStatus() {
+  const main = $('statusMain'), strip = $('strip');
+  if (!pat) return;
+  const { rows, cols, keys } = pat, total = rows * cols, p = st.p;
+  const pct = `<span class="pct">${Math.floor(p / total * 100)}% · ${p} of ${total} stitches</span>`;
+  if (p >= total) {
+    main.innerHTML = `<span><b>Pattern complete!</b> All ${rows} rows are done.</span>${pct}`;
+    strip.innerHTML = '';
+    return;
+  }
+  const { row, col } = posOf(p), back = isBack(row), i = p % cols;
+  // the current row in knitting order (reversed on back rows), as the colors to knit
+  const line = keys[rows - row].map(k => shown(k, back));
+  if (back) line.reverse();
+  // runs of the same color, in knitting order
+  const runs = [];
+  for (let c = 0; c < cols; c++) {
+    const last = runs[runs.length - 1];
+    if (last && last.k === line[c]) last.end = c; else runs.push({ k: line[c], start: c, end: c });
+  }
+  const ri = runs.findIndex(u => i >= u.start && i <= u.end), run = runs[ri], next = runs[ri + 1];
+  const left = run.end - i + 1;
+  const side = !st.dk ? '' : back
+    ? '<span class="side-badge back">◀ Back side · right to left · colors reversed</span> '
+    : '<span class="side-badge front">Front side · left to right ▶</span> ';
+  main.innerHTML = '<span>' + side +
+    `Row <b>${row}</b> of ${rows} · Stitch <b>${col}</b> of ${cols} · ` +
+    `${swatch(run.k)} <b>${esc(labelOf(run.k))}</b>: <b>${left}</b> ${left === 1 ? 'stitch' : 'stitches'} left in this color` +
+    (next ? `, then ${next.end - next.start + 1} × ${swatch(next.k)} ${esc(labelOf(next.k))}` : ', then end of row') + '</span>' + pct;
+  strip.innerHTML = `<span class="lbl">Row ${row}:</span>` + runs.map((u, i) => {
+    const n = u.end - u.start + 1, lbl = labelOf(u.k);
+    const text = lbl.length <= 4 ? `${n} ${esc(lbl)}` : n;
+    return `<span class="chip${i < ri ? ' done' : ''}${i === ri ? ' cur' : ''}" title="${n} × ${esc(lbl)}">${swatch(u.k)}${text}</span>`;
+  }).join('');
+}
+
+/* ---------------- legend ---------------- */
+function renderLegend() {
+  const ul = $('legend');
+  ul.innerHTML = '';
+  for (const k of pat.legend) {
+    const li = document.createElement('li');
+    const inp = document.createElement('input');
+    inp.type = 'color'; inp.value = toHex(colorOf(k));
+    inp.title = `Change color for ${labelOf(k)}`;
+    inp.addEventListener('input', () => {
+      st.colors[k] = inp.value; save(); draw(); updateStatus();
+      $('resetColors').classList.remove('hidden');
+    });
+    li.append(inp);
+    li.insertAdjacentHTML('beforeend',
+      `<span class="name">${esc(labelOf(k))}</span><span class="count">${pat.counts[k]} st</span>`);
+    ul.append(li);
+    if (st.dk && k !== BLANK) {
+      // which color this one turns into on back-side rows
+      const pair = document.createElement('li');
+      pair.className = 'pair';
+      pair.append('back side ↔ ');
+      const sel = document.createElement('select');
+      for (const o of pat.legend) sel.add(new Option(o === k ? '(same)' : labelOf(o), o));
+      sel.value = partnerOf(k);
+      sel.title = `On back-side rows, ${labelOf(k)} is knit as this color`;
+      sel.addEventListener('change', () => {
+        const v = sel.value, old = partnerOf(k);
+        if (old !== k && partnerOf(old) === k) st.pairs[old] = old;   // unlink the old partner
+        st.pairs[k] = v;
+        if (v !== k) { const vOld = partnerOf(v); if (vOld !== v && vOld !== k) st.pairs[vOld] = vOld; st.pairs[v] = k; }
+        save(); renderLegend(); draw(); updateStatus();
+      });
+      pair.append(swatch2(k), sel);
+      ul.append(pair);
+    }
+  }
+  $('resetColors').classList.toggle('hidden', !Object.keys(st.colors).length);
+}
+function swatch2(k) { const s = document.createElement('span'); s.className = 'sw'; s.style.background = colorOf(partnerOf(k)); return s; }
+
+/* ---------------- actions ---------------- */
+function setP(np) {
+  const total = pat.rows * pat.cols;
+  st.p = Math.min(Math.max(0, np), total);
+  save(); draw(); updateStatus(); scrollToCursor();
+}
+function setZoom(z) {
+  st.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z)));
+  save(); draw(); scrollToCursor();
+}
+function fitZoom() {
+  if (!pat) return;
+  const digits = String(Math.max(pat.rows, pat.cols)).length;
+  let s = st.zoom;
+  for (let i = 0; i < 3; i++) {   // label margins depend on size; iterate a few times
+    const fs = Math.max(9, Math.min(13, Math.round(s * 0.5)));
+    const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12;
+    s = Math.min((wrap.clientWidth - 40 - 2 * lw) / pat.cols, (wrap.clientHeight - 40 - 2 * th) / pat.rows);
+  }
+  setZoom(Math.floor(s));
+}
+
+function loadPattern(name, values, fills, remember) {
+  pat = buildPattern(name, values, fills);
+  loadState();
+  if (remember) {
+    try { localStorage.setItem('knitchart:last', JSON.stringify({ name, values, fills })); } catch (e) { }
+  }
+  $('fileName').textContent = `${name} (${pat.cols} × ${pat.rows})`;
+  $('empty').classList.add('hidden');
+  cv.classList.remove('hidden');
+  $('side').classList.remove('hidden');
+  renderLegend(); draw(); updateStatus();
+  wrap.scrollLeft = 0; wrap.scrollTop = wrap.scrollHeight;   // start looking at row 1 (bottom)
+  scrollToCursor();
+  wrap.focus();
+}
+
+async function openFile(file) {
+  try {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (ext === 'xls') throw new Error('Old .xls files are not supported. In Excel use File › Save As and pick "Excel Workbook (.xlsx)" or "CSV".');
+    if (ext === 'xlsx' || ext === 'xlsm') {
+      const { values, fills } = await parseXLSX(await file.arrayBuffer());
+      loadPattern(file.name, values, fills, true);
+    } else {
+      loadPattern(file.name, parseCSV(await file.text()), null, true);
+    }
+  } catch (err) {
+    console.error(err);
+    toast(err.message || String(err));
+  }
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 7000);
+}
+
+/* ---------------- events ---------------- */
+$('openBtn').onclick = () => $('fileInput').click();
+$('fileInput').onchange = e => { if (e.target.files[0]) openFile(e.target.files[0]); e.target.value = ''; };
+$('sampleBtn').onclick = () => loadPattern('Sample heart', SAMPLE.map(r => r.split('')), null, true);
+$('zoomIn').onclick = () => setZoom(st.zoom + (st.zoom >= 20 ? 4 : 2));
+$('zoomOut').onclick = () => setZoom(st.zoom - (st.zoom > 20 ? 4 : 2));
+$('zoomFit').onclick = fitZoom;
+$('dkToggle').onchange = e => {
+  if (!pat) { e.target.checked = false; return; }
+  st.dk = e.target.checked;
+  save(); renderLegend(); draw(); updateStatus(); scrollToCursor();
+  wrap.focus();
+};
+$('resetBtn').onclick = () => {
+  if (pat && confirm('Clear your progress on this pattern and start again from row 1?')) setP(0);
+};
+$('resetColors').onclick = () => { st.colors = {}; save(); renderLegend(); draw(); updateStatus(); };
+
+cv.addEventListener('click', e => {
+  if (!pat || !geom) return;
+  const rect = cv.getBoundingClientRect();
+  const c = Math.floor((e.clientX - rect.left - geom.x0) / geom.s);
+  const r = Math.floor((e.clientY - rect.top - geom.y0) / geom.s);
+  if (r < 0 || c < 0 || r >= pat.rows || c >= pat.cols) return;
+  setP(indexOf(pat.rows - r, c + 1));
+  wrap.focus();
+});
+
+document.addEventListener('keydown', e => {
+  if (!pat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.matches && e.target.matches('input, textarea, select')) return;
+  const cols = pat.cols, p = st.p, rowStart = Math.floor(p / cols) * cols;
+  let np = null;
+  switch (e.key) {
+    case 'ArrowRight': case ' ': np = p + 1; break;
+    case 'ArrowLeft': np = p - 1; break;
+    case 'ArrowUp': np = rowStart + cols; break;
+    case 'ArrowDown': np = rowStart - cols; break;
+    case 'Home': np = rowStart; break;
+    case 'End': np = Math.min(rowStart + cols - 1, pat.rows * cols - 1); break;
+    case '+': case '=': e.preventDefault(); $('zoomIn').click(); return;
+    case '-': case '_': e.preventDefault(); $('zoomOut').click(); return;
+    default: return;
+  }
+  e.preventDefault();
+  setP(np);
+});
+
+let dragDepth = 0;
+window.addEventListener('dragenter', e => { e.preventDefault(); dragDepth++; document.body.classList.add('dragging'); });
+window.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging');
+  const f = e.dataTransfer.files[0];
+  if (f) openFile(f);
+});
+window.addEventListener('resize', () => { if (pat) scrollToCursor(); });
+
+/* ---------------- startup: reopen the last pattern ---------------- */
+(function init() {
+  const z = +localStorage.getItem('knitchart:zoom');
+  if (z) st.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+  try {
+    const last = JSON.parse(localStorage.getItem('knitchart:last') || 'null');
+    if (last) loadPattern(last.name, last.values, last.fills, false);
+  } catch (e) { console.warn('Could not restore last pattern', e); }
+})();
+</script>
+</body>
+</html>
