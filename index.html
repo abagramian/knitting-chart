@@ -21,7 +21,11 @@
     padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
   }
   header h1 { font-size: 16px; margin: 0 10px 0 0; font-weight: 650; }
-  #fileName { color: var(--muted); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+  .spacer { flex: 1; }
+  #patternSelect {
+    font: inherit; padding: 4px 6px; border: 1px solid #cfc8ba; border-radius: 6px; background: #fff;
+    color: var(--ink); max-width: 34vw;
+  }
   button {
     font: inherit; padding: 5px 11px; border: 1px solid #cfc8ba; border-radius: 6px;
     background: #fff; color: var(--ink); cursor: pointer;
@@ -56,7 +60,7 @@
     border-bottom-width: 2px; border-radius: 4px; background: #faf8f3; color: var(--ink);
   }
 
-  #chartWrap { flex: 1; overflow: auto; position: relative; outline: none; }
+  #chartWrap { flex: 1; overflow: auto; position: relative; outline: none; touch-action: manipulation; }
   #chart { display: block; margin: 16px; cursor: pointer; }
 
   #empty {
@@ -72,10 +76,14 @@
   body.dragging #chartWrap { background: var(--accent-soft); }
 
   footer {
-    background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px;
-    display: flex; flex-direction: column; gap: 6px; min-height: 40px;
+    background: var(--panel); border-top: 1px solid var(--line); padding: 8px 14px; min-height: 40px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; row-gap: 6px; align-items: center;
   }
-  #statusMain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #statusMain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; grid-column: 1; }
+  #strip { grid-column: 1; }
+  #controls { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+  #controls button { touch-action: manipulation; white-space: nowrap; }
+  #controls .big { padding: 7px 18px; font-weight: 650; }
   #statusMain .pct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
   .sw {
     display: inline-block; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(0,0,0,.35);
@@ -102,13 +110,51 @@
   .side-badge { padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .side-badge.front { background: #e6f2e8; color: #2d6a3a; }
   .side-badge.back { background: #2b2a27; color: #fff; }
+  #syncBtn[data-state=ok], #syncBtn[data-state=idle] { color: #2d6a3a; }
+  #syncBtn[data-state=error] { color: #b3261e; border-color: #e3a6a1; }
+  #syncBtn[data-state=offline] { color: var(--muted); }
+  #toast.ok { background: #2d6a3a; }
+
+  dialog { border: none; border-radius: 12px; padding: 0; width: min(540px, 94vw); box-shadow: 0 20px 60px rgba(0,0,0,.25); color: var(--ink); }
+  dialog::backdrop { background: rgba(30, 28, 24, .45); }
+  .dlg { padding: 20px 22px; }
+  .dlg h2 { margin: 0 0 8px; font-size: 18px; }
+  .dlg h3 { margin: 18px 0 4px; font-size: 14px; }
+  .dlg p { margin: 6px 0; }
+  .dlg ol { padding-left: 20px; margin: 8px 0; }
+  .dlg li { margin: 6px 0; }
+  .dlg a { color: var(--accent); }
+  .dlg input[type=password], .dlg input[readonly] {
+    width: 100%; font: inherit; padding: 7px 9px; border: 1px solid #cfc8ba; border-radius: 6px; min-width: 0;
+  }
+  .dlg .row { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .dlg .row input { flex: 1; }
+  .dlg .err { color: #b3261e; margin: 12px 0 0; }
+  .dlg .err:empty { display: none; }
+
+  /* phones and small tablets */
+  @media (max-width: 760px) {
+    header { padding: 6px 8px; gap: 6px; }
+    header h1, #zoomLabel, #zoomFit, header .sep { display: none; }
+    #patternSelect { max-width: 52vw; }
+    aside { display: none !important; }
+    #chart { margin: 8px; }
+    footer { grid-template-columns: minmax(0, 1fr); padding: 8px; }
+    #controls { grid-column: 1; grid-row: 1; }
+    #controls button { flex: 1; padding: 12px 4px; font-size: 15px; }
+    #controls .big { flex: 2; }
+    #statusMain { grid-row: 2; }
+    #statusMain .pct { margin-left: 0; }
+    #strip { grid-row: 3; }
+  }
   .hidden { display: none !important; }
 </style>
 </head>
 <body>
 <header>
   <h1>Colorwork Chart Follower</h1>
-  <span id="fileName"></span>
+  <select id="patternSelect" class="hidden" title="Switch pattern"></select>
+  <span class="spacer"></span>
   <button class="primary" id="openBtn" title="Open a .csv or .xlsx pattern">Open pattern…</button>
   <input type="file" id="fileInput" accept=".csv,.tsv,.txt,.xlsx,.xlsm" hidden>
   <span class="sep"></span>
@@ -122,6 +168,7 @@
   </label>
   <span class="sep"></span>
   <button id="resetBtn" title="Clear progress for this pattern">Reset progress</button>
+  <button id="syncBtn" data-state="off" title="Sync patterns and progress across your devices">☁ Sync</button>
 </header>
 
 <main>
@@ -130,6 +177,7 @@
     <ul id="legend"></ul>
     <div class="hint">Click a swatch to change its color.</div>
     <button id="resetColors" class="hidden" style="margin-top:8px">Reset colors</button>
+    <div style="margin-top:14px"><button id="removeBtn" title="Remove this pattern and its progress from your list">Remove pattern</button></div>
     <div class="keys">
       <h2>Keys</h2>
       <div><span>Next stitch</span><span><kbd>→</kbd> <kbd>Space</kbd></span></div>
@@ -154,7 +202,7 @@
           <li>Or (Excel only) leave cells empty and just <b>paint them with fill colors</b>.</li>
         </ul>
         <p class="hint">The sheet's top row is the top of the chart. Row 1 is the bottom row, and stitches read left to right.
-          Progress is saved in this browser automatically.</p>
+          Progress is saved automatically. Use <b>☁ Sync</b> to continue on your phone or other devices.</p>
         <button id="sampleBtn">Try a sample pattern</button>
       </div>
     </div>
@@ -164,8 +212,46 @@
 <footer>
   <div id="statusMain"><span class="hint">No pattern loaded.</span></div>
   <div id="strip"></div>
+  <div id="controls" class="hidden">
+    <button data-act="prevRow" title="Back one row (↓)">▼ Row</button>
+    <button data-act="prev" title="Previous stitch (←)">◀ Back</button>
+    <button data-act="next" class="primary big" title="Next stitch (→ or Space)">Next stitch</button>
+    <button data-act="nextRow" title="Finish this row (↑)">Row done ▲</button>
+  </div>
 </footer>
 <div id="toast"></div>
+
+<dialog id="syncDlg">
+  <form method="dialog" class="dlg">
+    <h2>☁ Sync across devices</h2>
+    <div id="syncOff">
+      <p>Your patterns and progress are kept in a secret GitHub Gist on your account,
+        so every connected device picks up exactly where you left off.</p>
+      <ol>
+        <li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Knitting%20chart%20sync" target="_blank" rel="noopener">Create a GitHub token</a>.
+          The page opens with only the <b>gist</b> permission ticked. Choose an expiration, then click <b>Generate token</b>.</li>
+        <li>Copy the token and paste it here:</li>
+      </ol>
+      <input id="tokenInput" type="password" placeholder="ghp_…" autocomplete="off" spellcheck="false">
+      <p class="hint">Already syncing on another device? Open the setup link from that device instead.</p>
+      <div class="row"><span class="spacer"></span><button value="cancel">Close</button>
+        <button id="connectBtn" class="primary" type="button">Connect</button></div>
+    </div>
+    <div id="syncOn">
+      <p id="syncInfo"></p>
+      <h3>Add another device</h3>
+      <p class="hint">Open this link once on your phone, tablet or another computer. It contains your sync token,
+        so only send it to yourself.</p>
+      <div class="row"><input id="setupLink" readonly>
+        <button id="copyLink" type="button">Copy</button>
+        <button id="shareLink" type="button" class="hidden">Share…</button></div>
+      <div class="row"><button id="disconnectBtn" type="button">Disconnect this device</button>
+        <span class="spacer"></span><button id="syncNowBtn" type="button">Sync now</button>
+        <button value="close" class="primary">Done</button></div>
+    </div>
+    <p id="syncErr" class="err"></p>
+  </form>
+</dialog>
 
 <script>
 "use strict";
@@ -486,21 +572,52 @@ const partnerOf = k => st.pairs[k] ?? pat.pairs[k] ?? k;
 const shown = (k, back) => back ? partnerOf(k) : k;   // key as it should be knit on this side
 const labelOf = k => k === BLANK ? 'Empty' : k;
 
-/* ---------------- persistence ---------------- */
-const storeKey = () => `knitchart:${pat.name}:${pat.rows}x${pat.cols}`;
-function save() {
+/* ---------------- persistence ----------------
+   One local store, mirrored to the cloud by Sync:
+   db = { version, current, currentAt,
+          patterns: { id: { name, values, fills, state: {p, colors, dk, pairs}, updatedAt } | { deleted, updatedAt } } } */
+const patId = (name, rows, cols) => `${name}:${rows}x${cols}`;
+let db = { version: 1, current: null, currentAt: 0, patterns: {} };
+let storageWarned = false;
+function persistDb() {
+  try { localStorage.setItem('knitchart:db', JSON.stringify(db)); }
+  catch (e) { if (!storageWarned) { storageWarned = true; toast('Could not save in this browser: storage is full or blocked.'); } }
+}
+function loadDb() {
   try {
-    localStorage.setItem(storeKey(), JSON.stringify({ p: st.p, colors: st.colors, dk: st.dk, pairs: st.pairs }));
-    localStorage.setItem('knitchart:zoom', String(st.zoom));
-  } catch (e) { /* storage full or unavailable */ }
+    const d = JSON.parse(localStorage.getItem('knitchart:db') || 'null');
+    if (d && d.patterns) return d;
+  } catch (e) { }
+  // First run of this version: carry over the pattern + progress saved by the previous version.
+  const d = { version: 1, current: null, currentAt: 0, patterns: {} };
+  try {
+    const last = JSON.parse(localStorage.getItem('knitchart:last') || 'null');
+    if (last) {
+      const b = buildPattern(last.name, last.values, last.fills), id = patId(last.name, b.rows, b.cols);
+      const old = JSON.parse(localStorage.getItem('knitchart:' + id) || 'null');
+      d.patterns[id] = { name: last.name, values: last.values, fills: last.fills || null, state: old || {}, updatedAt: 1 };
+      d.current = id; d.currentAt = 1;
+    }
+  } catch (e) { }
+  return d;
+}
+const livePatterns = () => Object.entries(db.patterns).filter(([, e]) => !e.deleted)
+  .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
+function save() {
+  try { localStorage.setItem('knitchart:zoom', String(st.zoom)); } catch (e) { }
+  const e = pat && db.patterns[pat.id];
+  if (!e || e.deleted) return;
+  const state = JSON.parse(JSON.stringify({ p: st.p, colors: st.colors, dk: st.dk, pairs: st.pairs }));
+  if (JSON.stringify(state) === JSON.stringify(e.state)) return;   // nothing changed (e.g. zoom only)
+  e.state = state; e.updatedAt = Date.now();
+  persistDb(); Sync.changed();
 }
 function loadState() {
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch (e) { }
-  st.p = Math.min(Math.max(0, (o && o.p) || 0), pat.rows * pat.cols);
-  st.colors = (o && o.colors) || {};
-  st.dk = !!(o && o.dk);
-  st.pairs = (o && o.pairs) || {};
+  const o = (db.patterns[pat.id] || {}).state || {};
+  st.p = Math.min(Math.max(0, o.p || 0), pat.rows * pat.cols);
+  st.colors = { ...(o.colors || {}) };
+  st.dk = !!o.dk;
+  st.pairs = { ...(o.pairs || {}) };
   $('dkToggle').checked = st.dk;
 }
 
@@ -724,20 +841,257 @@ function fitZoom() {
   setZoom(Math.floor(s));
 }
 
-function loadPattern(name, values, fills, remember) {
+// fromFile: a newly opened file or the sample (added to the pattern list); otherwise shown from the list.
+function loadPattern(name, values, fills, fromFile) {
   pat = buildPattern(name, values, fills);
-  loadState();
-  if (remember) {
-    try { localStorage.setItem('knitchart:last', JSON.stringify({ name, values, fills })); } catch (e) { }
+  pat.id = patId(name, pat.rows, pat.cols);
+  if (fromFile) {
+    const hasFill = !!fills && fills.some(r => r && r.some(Boolean));
+    const data = { name, values, fills: hasFill ? fills : null }, e = db.patterns[pat.id];
+    if (!e || e.deleted) db.patterns[pat.id] = { ...data, state: {}, updatedAt: Date.now() };
+    else if (JSON.stringify([e.values, e.fills]) !== JSON.stringify([data.values, data.fills])) {
+      Object.assign(e, data, { updatedAt: Date.now() });   // same file, edited contents
+    }
+    db.current = pat.id; db.currentAt = Date.now();
+    persistDb(); Sync.changed();
   }
-  $('fileName').textContent = `${name} (${pat.cols} × ${pat.rows})`;
+  loadState();
   $('empty').classList.add('hidden');
   cv.classList.remove('hidden');
   $('side').classList.remove('hidden');
-  renderLegend(); draw(); updateStatus();
+  $('controls').classList.remove('hidden');
+  renderPatternSelect(); renderLegend(); draw(); updateStatus();
   wrap.scrollLeft = 0; wrap.scrollTop = wrap.scrollHeight;   // start looking at row 1 (bottom)
   scrollToCursor();
-  wrap.focus();
+  wrap.focus({ preventScroll: true });
+}
+function openFromDb(id) {
+  const e = db.patterns[id];
+  if (!e || e.deleted) return showEmpty();
+  try { loadPattern(e.name, e.values, e.fills, false); }
+  catch (err) { console.error(err); toast('Could not open "' + e.name + '": ' + err.message); showEmpty(); }
+}
+function selectPattern(id) {
+  db.current = id; db.currentAt = Date.now();
+  persistDb(); Sync.changed();
+  openFromDb(id);
+}
+function showEmpty() {
+  pat = null; geom = null;
+  cv.classList.add('hidden');
+  $('side').classList.add('hidden');
+  $('controls').classList.add('hidden');
+  $('empty').classList.remove('hidden');
+  $('statusMain').innerHTML = '<span class="hint">No pattern loaded.</span>';
+  $('strip').innerHTML = '';
+  renderPatternSelect();
+}
+function renderPatternSelect() {
+  const sel = $('patternSelect'), list = livePatterns();
+  sel.innerHTML = '';
+  for (const [id, e] of list) {
+    const m = id.match(/:(\d+)x(\d+)$/);
+    sel.add(new Option(m ? `${e.name} (${m[2]} × ${m[1]})` : e.name, id));
+  }
+  if (pat) sel.value = pat.id;
+  sel.classList.toggle('hidden', !list.length);
+}
+// After sync brought in changes from another device: show what's current now.
+function refreshAfterSync(prev) {
+  renderPatternSelect();
+  const cur = db.current && db.patterns[db.current];
+  if (!cur || cur.deleted) {
+    if (pat && db.patterns[pat.id] && !db.patterns[pat.id].deleted) return;
+    const next = livePatterns()[0];
+    return next ? openFromDb(next[0]) : showEmpty();
+  }
+  const before = prev.patterns[db.current];
+  if (!pat || pat.id !== db.current || !before || before.updatedAt !== cur.updatedAt) openFromDb(db.current);
+}
+
+/* ---------------- cloud sync (a secret GitHub Gist) ---------------- */
+const SITE_URL = 'https://abagramian.github.io/knitting-chart/';
+const Sync = (() => {
+  const API = 'https://api.github.com', FILE = 'knitting-progress.json';
+  let token = localStorage.getItem('knitchart:gh-token') || '';
+  let gistId = localStorage.getItem('knitchart:gist-id') || '';
+  let status = token ? 'idle' : 'off', lastOk = 0, lastErr = '';
+  let timer = null, running = null, again = false, dirty = false;
+
+  function setStatus(s, err) { status = s; if (err !== undefined) lastErr = err; renderSyncUi(); }
+  function store() {
+    try {
+      if (token) localStorage.setItem('knitchart:gh-token', token); else localStorage.removeItem('knitchart:gh-token');
+      if (gistId) localStorage.setItem('knitchart:gist-id', gistId); else localStorage.removeItem('knitchart:gist-id');
+    } catch (e) { }
+  }
+  function schedule(ms) { clearTimeout(timer); timer = setTimeout(syncNow, ms); }
+
+  async function gh(path, opts = {}) {
+    let res;
+    try {
+      res = await fetch(API + path, {
+        method: opts.method || 'GET', cache: 'no-store',
+        headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token,
+                   ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
+        body: opts.body ? JSON.stringify(opts.body) : undefined,
+      });
+    } catch (e) { const err = new Error('You seem to be offline.'); err.offline = true; throw err; }
+    if (!res.ok) {
+      const err = new Error(
+        res.status === 401 ? 'GitHub did not accept the token. It may be mistyped, expired or revoked.'
+        : res.status === 403 ? 'GitHub refused the request. Check that the token has the "gist" permission.'
+        : res.status === 404 && opts.method === 'POST' ? 'The token is missing the "gist" permission.'
+        : `GitHub error ${res.status}.`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+  async function ensureGist() {
+    if (gistId) return;
+    for (let page = 1; page <= 10; page++) {        // reuse an existing sync gist if there is one
+      const list = await gh(`/gists?per_page=100&page=${page}`);
+      const g = list.find(g => g.files && g.files[FILE]);
+      if (g) { gistId = g.id; store(); return; }
+      if (list.length < 100) break;
+    }
+    const g = await gh('/gists', { method: 'POST', body: {
+      description: 'Colorwork Chart Follower: patterns and progress (kept in sync by the app)',
+      public: false, files: { [FILE]: { content: JSON.stringify(db) } } } });
+    gistId = g.id; store();
+  }
+  async function pull() {
+    const g = await gh('/gists/' + gistId);
+    const f = g.files && g.files[FILE];
+    if (!f) return null;
+    let text = f.content;
+    if (f.truncated) text = await (await fetch(f.raw_url, { cache: 'no-store' })).text();
+    try { const d = JSON.parse(text); return d && d.patterns ? d : null; } catch (e) { return null; }
+  }
+  // Newest wins, pattern by pattern; the most recently chosen pattern stays "current".
+  function merge(local, remote) {
+    const out = { version: 1, current: local.current ?? null, currentAt: local.currentAt || 0, patterns: {} };
+    if (remote && (remote.currentAt || 0) > out.currentAt) { out.current = remote.current ?? null; out.currentAt = remote.currentAt; }
+    const rp = (remote && remote.patterns) || {};
+    for (const id of new Set([...Object.keys(local.patterns), ...Object.keys(rp)])) {
+      const x = local.patterns[id], y = rp[id];
+      out.patterns[id] = !y ? x : !x ? y : (y.updatedAt > x.updatedAt ? y : x);
+    }
+    return out;
+  }
+  function differs(m, d) {
+    if (!d) return true;
+    if ((m.current ?? null) !== (d.current ?? null) || (m.currentAt || 0) !== (d.currentAt || 0)) return true;
+    const dp = d.patterns || {};
+    for (const id of new Set([...Object.keys(m.patterns), ...Object.keys(dp)])) {
+      const a = m.patterns[id], b = dp[id];
+      if (!a || !b || a.updatedAt !== b.updatedAt || !!a.deleted !== !!b.deleted) return true;
+    }
+    return false;
+  }
+
+  function syncNow() {
+    if (!token) return Promise.resolve();
+    clearTimeout(timer); timer = null;
+    if (running) { again = true; return running; }
+    running = (async () => {
+      setStatus('syncing');
+      try {
+        await ensureGist();
+        let remote;
+        try { remote = await pull(); }
+        catch (e) {                                   // the gist was deleted: start a new one
+          if (e.status !== 404) throw e;
+          gistId = ''; store(); await ensureGist(); remote = await pull();
+        }
+        const prev = db, m = merge(db, remote);
+        dirty = false;
+        if (differs(m, prev)) { db = m; persistDb(); refreshAfterSync(prev); }
+        if (differs(m, remote)) {
+          await gh('/gists/' + gistId, { method: 'PATCH', body: { files: { [FILE]: { content: JSON.stringify(m) } } } });
+        }
+        lastOk = Date.now();
+        setStatus(dirty ? 'pending' : 'ok', '');
+      } catch (e) {
+        console.warn('Sync failed:', e);
+        setStatus(e.offline ? 'offline' : 'error', e.offline ? '' : e.message);
+        if (e.offline || e.status >= 500) schedule(30000);
+      } finally {
+        running = null;
+        if (again) { again = false; schedule(300); }
+      }
+    })();
+    return running;
+  }
+  function changed() {
+    dirty = true;
+    if (!token) return;
+    if (status !== 'syncing') setStatus('pending');
+    schedule(2500);
+  }
+  async function connect(t) {
+    t = t.trim();
+    if (!/^[A-Za-z0-9_]{20,}$/.test(t)) throw new Error("That doesn't look like a GitHub token. It should start with ghp_ or github_pat_.");
+    token = t; gistId = ''; store();
+    await syncNow();
+    if (status === 'error') {
+      const msg = lastErr;
+      token = ''; gistId = ''; store(); setStatus('off', '');
+      throw new Error(msg);
+    }
+  }
+  function disconnect() {
+    token = ''; gistId = ''; store(); clearTimeout(timer); setStatus('off', '');
+  }
+  function setupLink() {
+    const base = location.protocol === 'file:' ? SITE_URL : location.origin + location.pathname;
+    return `${base}#sync=${token}.${gistId}`;
+  }
+  function init() {                                   // a setup link opened on this device
+    const m = location.hash.match(/^#sync=([A-Za-z0-9_]+)(?:\.([0-9a-f]+))?$/i);
+    if (m) {
+      history.replaceState(null, '', location.pathname + location.search);
+      token = m[1]; gistId = m[2] || ''; store(); status = 'idle';
+      setTimeout(() => toast('This device is now syncing. Fetching your patterns…', 'ok'), 0);
+    }
+    renderSyncUi();
+  }
+  function start() {
+    if (token) syncNow();
+    setInterval(() => { if (token && document.visibilityState === 'visible') syncNow(); }, 60000);
+    document.addEventListener('visibilitychange', () => { if (token) syncNow(); });   // push on leave, pull on return
+    window.addEventListener('online', () => { if (token) syncNow(); });
+    window.addEventListener('pagehide', () => { if (token && dirty) syncNow(); });
+  }
+  return {
+    init, start, changed, syncNow, connect, disconnect, setupLink,
+    get on() { return !!token; }, get status() { return status; },
+    get lastOk() { return lastOk; }, get lastErr() { return lastErr; }, get ready() { return !!gistId; },
+  };
+})();
+
+function renderSyncUi() {
+  const b = $('syncBtn');
+  const labels = { off: '☁ Sync', idle: '☁ Synced', ok: '☁ Synced', pending: '☁ Saving…',
+                   syncing: '☁ Syncing…', offline: '☁ Offline', error: '⚠ Sync error' };
+  b.textContent = labels[Sync.status] || '☁ Sync';
+  b.dataset.state = Sync.status;
+  b.title = Sync.status === 'off' ? 'Sync patterns and progress across your devices'
+    : Sync.status === 'error' ? 'Sync problem: ' + Sync.lastErr
+    : Sync.status === 'offline' ? "Offline: changes are kept here and will sync when you're back online"
+    : Sync.lastOk ? 'Last synced at ' + new Date(Sync.lastOk).toLocaleTimeString() : 'Sync is on';
+  if (!$('syncDlg').open) return;
+  $('syncOff').classList.toggle('hidden', Sync.on);
+  $('syncOn').classList.toggle('hidden', !Sync.on);
+  if (Sync.on) {
+    const when = Sync.lastOk ? new Date(Sync.lastOk).toLocaleString() : 'not yet';
+    $('syncInfo').innerHTML = Sync.status === 'offline'
+      ? "<b>Offline.</b> Your changes are saved on this device and will sync when you're back online."
+      : `<b>Sync is on</b> for this device. Last synced: ${esc(when)}.`;
+    $('setupLink').value = Sync.ready ? Sync.setupLink() : 'Finishing setup…';
+  }
+  $('syncErr').textContent = Sync.status === 'error' ? Sync.lastErr : '';
 }
 
 async function openFile(file) {
@@ -756,9 +1110,10 @@ async function openFile(file) {
   }
 }
 let toastTimer;
-function toast(msg) {
+function toast(msg, kind) {
   const t = $('toast');
   t.textContent = msg; t.style.display = 'block';
+  t.classList.toggle('ok', kind === 'ok');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = 'none', 7000);
 }
 
@@ -779,6 +1134,67 @@ $('resetBtn').onclick = () => {
   if (pat && confirm('Clear your progress on this pattern and start again from row 1?')) setP(0);
 };
 $('resetColors').onclick = () => { st.colors = {}; save(); renderLegend(); draw(); updateStatus(); };
+$('patternSelect').onchange = e => selectPattern(e.target.value);
+$('removeBtn').onclick = () => {
+  if (!pat) return;
+  const where = Sync.on ? ' on all your synced devices' : '';
+  if (!confirm(`Remove "${pat.name}" and its progress from your pattern list${where}?`)) return;
+  db.patterns[pat.id] = { deleted: true, updatedAt: Date.now() };
+  const next = livePatterns()[0];
+  db.current = next ? next[0] : null; db.currentAt = Date.now();
+  persistDb(); Sync.changed();
+  next ? openFromDb(next[0]) : showEmpty();
+};
+
+// on-screen controls (phones and tablets have no arrow keys)
+function act(a) {
+  if (!pat) return;
+  const cols = pat.cols, p = st.p, rowStart = Math.floor(p / cols) * cols;
+  const to = { next: p + 1, prev: p - 1, nextRow: rowStart + cols, prevRow: rowStart - cols,
+               home: rowStart, end: Math.min(rowStart + cols - 1, pat.rows * cols - 1) }[a];
+  if (to !== undefined) setP(to);
+}
+$('controls').addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]');
+  if (b) { act(b.dataset.act); wrap.focus({ preventScroll: true }); }
+});
+// keep keyboard focus on the chart after toolbar clicks, so Space doesn't re-press a button
+document.querySelector('header').addEventListener('click', e => {
+  if (e.target.closest('button') && e.target.id !== 'syncBtn' && e.target.id !== 'openBtn') wrap.focus({ preventScroll: true });
+});
+
+// sync dialog
+$('syncBtn').onclick = () => {
+  $('syncDlg').showModal(); renderSyncUi();
+  if (!Sync.on) $('tokenInput').focus();
+  else if (Sync.status !== 'syncing') Sync.syncNow();
+};
+async function doConnect() {
+  const btn = $('connectBtn');
+  btn.disabled = true; btn.textContent = 'Connecting…'; $('syncErr').textContent = '';
+  try {
+    await Sync.connect($('tokenInput').value);
+    $('tokenInput').value = '';
+    renderSyncUi();
+  } catch (err) { $('syncErr').textContent = err.message; }
+  finally { btn.disabled = false; btn.textContent = 'Connect'; }
+}
+$('connectBtn').onclick = doConnect;
+$('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); doConnect(); } });
+$('syncNowBtn').onclick = () => Sync.syncNow();
+$('disconnectBtn').onclick = () => {
+  if (confirm('Stop syncing on this device? Your patterns stay here and in your gist; other devices keep syncing.')) Sync.disconnect();
+};
+$('copyLink').onclick = async () => {
+  const inp = $('setupLink');
+  try { await navigator.clipboard.writeText(inp.value); } catch (e) { inp.select(); document.execCommand('copy'); }
+  $('copyLink').textContent = 'Copied!';
+  setTimeout(() => $('copyLink').textContent = 'Copy', 1500);
+};
+if (navigator.share) {
+  $('shareLink').classList.remove('hidden');
+  $('shareLink').onclick = () => navigator.share({ title: 'Knitting chart sync setup', url: $('setupLink').value }).catch(() => { });
+}
 
 cv.addEventListener('click', e => {
   if (!pat || !geom) return;
@@ -791,23 +1207,15 @@ cv.addEventListener('click', e => {
 });
 
 document.addEventListener('keydown', e => {
-  if (!pat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!pat || e.ctrlKey || e.metaKey || e.altKey || $('syncDlg').open) return;
   if (e.target.matches && e.target.matches('input, textarea, select')) return;
-  const cols = pat.cols, p = st.p, rowStart = Math.floor(p / cols) * cols;
-  let np = null;
-  switch (e.key) {
-    case 'ArrowRight': case ' ': np = p + 1; break;
-    case 'ArrowLeft': np = p - 1; break;
-    case 'ArrowUp': np = rowStart + cols; break;
-    case 'ArrowDown': np = rowStart - cols; break;
-    case 'Home': np = rowStart; break;
-    case 'End': np = Math.min(rowStart + cols - 1, pat.rows * cols - 1); break;
-    case '+': case '=': e.preventDefault(); $('zoomIn').click(); return;
-    case '-': case '_': e.preventDefault(); $('zoomOut').click(); return;
-    default: return;
-  }
+  const a = { ArrowRight: 'next', ' ': 'next', ArrowLeft: 'prev', ArrowUp: 'nextRow', ArrowDown: 'prevRow',
+              Home: 'home', End: 'end' }[e.key];
+  if (e.key === '+' || e.key === '=') { e.preventDefault(); $('zoomIn').click(); return; }
+  if (e.key === '-' || e.key === '_') { e.preventDefault(); $('zoomOut').click(); return; }
+  if (!a) return;
   e.preventDefault();
-  setP(np);
+  act(a);
 });
 
 let dragDepth = 0;
@@ -821,14 +1229,16 @@ window.addEventListener('drop', e => {
 });
 window.addEventListener('resize', () => { if (pat) scrollToCursor(); });
 
-/* ---------------- startup: reopen the last pattern ---------------- */
+/* ---------------- startup ---------------- */
 (function init() {
   const z = +localStorage.getItem('knitchart:zoom');
   if (z) st.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
-  try {
-    const last = JSON.parse(localStorage.getItem('knitchart:last') || 'null');
-    if (last) loadPattern(last.name, last.values, last.fills, false);
-  } catch (e) { console.warn('Could not restore last pattern', e); }
+  db = loadDb();
+  persistDb();
+  Sync.init();
+  if (db.current && db.patterns[db.current] && !db.patterns[db.current].deleted) openFromDb(db.current);
+  else { const next = livePatterns()[0]; next ? openFromDb(next[0]) : showEmpty(); }
+  Sync.start();
 })();
 </script>
 </body>
