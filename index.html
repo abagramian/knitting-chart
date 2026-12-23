@@ -148,6 +148,12 @@
     #strip { grid-row: 3; }
   }
   .hidden { display: none !important; }
+  svg.mk { vertical-align: -3px; flex: none; }
+  #markerList { list-style: none; margin: 0 0 8px; padding: 0; }
+  #markerList li { display: flex; align-items: center; gap: 6px; padding: 3px 0; font-size: 12px; }
+  #markerList .at { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 62px; }
+  #markerList select { font: inherit; font-size: 12px; padding: 1px 2px; border: 1px solid #cfc8ba; border-radius: 4px; margin-left: auto; }
+  .mk-next { display: inline-flex; align-items: center; gap: 4px; }
 </style>
 </head>
 <body>
@@ -177,6 +183,10 @@
     <ul id="legend"></ul>
     <div class="hint">Click a swatch to change its color.</div>
     <button id="resetColors" class="hidden" style="margin-top:8px">Reset colors</button>
+    <h2 style="margin-top:18px">Stitch markers</h2>
+    <ul id="markerList"></ul>
+    <div class="hint">One slot per thick line. Tap a marker on the chart to change it.</div>
+    <button id="resetMarkers" class="hidden" style="margin-top:8px">Default markers</button>
     <div style="margin-top:14px"><button id="removeBtn" title="Remove this pattern and its progress from your list">Remove pattern</button></div>
     <div class="keys">
       <h2>Keys</h2>
@@ -296,7 +306,7 @@ const DEFAULT_THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '4472C4', 'ED7D31
 
 /* ---------------- state ---------------- */
 let pat = null;   // { name, rows, cols, keys[r][c], defaults{key:color}, counts{key:n}, legend[keys] }
-const st = { p: 0, colors: {}, zoom: 24, dk: false, pairs: {} };
+const st = { p: 0, colors: {}, zoom: 24, dk: false, pairs: {}, markers: null };
 let geom = null;  // last drawn geometry, for click hit-testing
 
 const $ = id => document.getElementById(id);
@@ -553,6 +563,47 @@ function buildPattern(name, values, fills) {
 }
 const colorOf = k => st.colors[k] || pat.defaults[k];
 
+/* ---------------- stitch markers ----------------
+   A marker slot sits on every inner thick line, i.e. after stitch 5, 10, 15...
+   Slot b = between stitch b and stitch b+1. st.markers = { b: type } (null = defaults). */
+const HEART = 'M12 21.3s-7.6-4.7-10-9.5C.5 8.6 2.4 4.4 6.4 4.4c2.3 0 3.9 1.3 5.6 3.4 1.7-2.1 3.3-3.4 5.6-3.4 4 0 5.9 4.2 4.4 7.4-2.4 4.8-10 9.5-10 9.5z';
+const NEEDLES = 'M4.6 22.5V7.2L6.6 1.5l2 5.7v15.3zM15.4 22.5V7.2l2-5.7 2 5.7v15.3z';
+const MARKERS = {
+  dpn:    { label: 'DPN break',    color: '#3B3833', path: NEEDLES },
+  purple: { label: 'Purple heart', color: '#8E44D6', path: HEART },
+  green:  { label: 'Green heart',  color: '#2E9E4F', path: HEART },
+  blue:   { label: 'Blue heart',   color: '#2F6FDB', path: HEART },
+};
+const MARKER_CYCLE = ['', 'dpn', 'purple', 'green', 'blue'];
+// default order, from the rightmost slot to the left (repeats on wider charts)
+const DEFAULT_MARKERS = ['purple', 'green', 'purple', 'dpn', 'blue', 'purple'];
+const markerSlots = () => { const a = []; for (let b = 5; b < pat.cols; b += 5) a.push(b); return a; };
+function defaultMarkers() {
+  const out = {};
+  markerSlots().reverse().forEach((b, i) => out[b] = DEFAULT_MARKERS[i % DEFAULT_MARKERS.length]);
+  return out;
+}
+const markersOf = () => st.markers || defaultMarkers();
+function setMarker(b, type) {
+  const m = { ...markersOf() };
+  if (type) m[b] = type; else delete m[b];
+  st.markers = m;
+  save(); renderMarkers(); draw(); updateStatus();
+}
+const markerPaths = {};
+const markerPath = t => markerPaths[t] ||= new Path2D(MARKERS[t].path);
+function drawMarker(t, cx, cy, size) {
+  ctx.save();
+  ctx.translate(cx - size / 2, cy - size / 2); ctx.scale(size / 24, size / 24);
+  ctx.fillStyle = MARKERS[t].color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round';
+  ctx.stroke(markerPath(t)); ctx.fill(markerPath(t));
+  ctx.restore();
+}
+const markerSvg = (t, px = 16) => `<svg class="mk" viewBox="0 0 24 24" width="${px}" height="${px}" aria-hidden="true">` +
+  `<path d="${MARKERS[t].path}" fill="${MARKERS[t].color}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
+// height of the marker band above and below the grid (0 when the chart has no inner thick lines)
+const markerBand = (s, cols) => cols > 5 ? Math.round(Math.max(16, Math.min(28, s * 0.95))) + 6 : 0;
+
 /* ---------------- double knitting ----------------
    Odd rows (1, 3, ...) are the front: worked left to right in the chart's colors.
    Even rows are the back: worked right to left, starting above the last stitch of the
@@ -608,6 +659,7 @@ function save() {
   const e = pat && db.patterns[pat.id];
   if (!e || e.deleted) return;
   const state = JSON.parse(JSON.stringify({ p: st.p, colors: st.colors, dk: st.dk, pairs: st.pairs }));
+  if (st.markers) state.markers = st.markers;
   if (JSON.stringify(state) === JSON.stringify(e.state)) return;   // nothing changed (e.g. zoom only)
   e.state = state; e.updatedAt = Date.now();
   persistDb(); Sync.changed();
@@ -618,6 +670,7 @@ function loadState() {
   st.colors = { ...(o.colors || {}) };
   st.dk = !!o.dk;
   st.pairs = { ...(o.pairs || {}) };
+  st.markers = o.markers ? { ...o.markers } : null;
   $('dkToggle').checked = st.dk;
 }
 
@@ -627,9 +680,9 @@ function draw() {
   const { rows, cols, keys } = pat, s = st.zoom, total = rows * cols, p = st.p;
   const fs = Math.max(9, Math.min(13, Math.round(s * 0.5)));
   const digits = String(Math.max(rows, cols)).length;
-  const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12;
-  const x0 = lw, y0 = th, W = lw * 2 + cols * s, H = th * 2 + rows * s;
-  geom = { s, x0, y0 };
+  const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12, mb = markerBand(s, cols);
+  const x0 = lw, y0 = th + mb, W = lw * 2 + cols * s, H = (th + mb) * 2 + rows * s;
+  geom = { s, x0, y0, mb, yBot: y0 + rows * s };
 
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
@@ -677,9 +730,38 @@ function draw() {
   for (let c = 0; c <= cols; c++) if (c % 5 === 0 || c === cols) ctx.fillRect(x0 + c * s - tw / 2, y0 - tw / 2, tw, rows * s + tw);
   for (let i = 0; i <= rows; i++) if ((rows - i) % 5 === 0 || i === 0) ctx.fillRect(x0 - tw / 2, y0 + i * s - tw / 2, cols * s + tw, tw);
 
+  // stitch markers: icons in the bands above and below the grid
+  const markers = markersOf();
+  if (mb) {
+    const size = mb - 6, yb = y0 + rows * s;
+    for (const b of markerSlots()) {
+      const x = x0 + b * s, t = markers[b];
+      for (const cy of [y0 - mb / 2, yb + mb / 2]) {
+        if (t) drawMarker(t, x, cy, size);
+        else {                                     // empty slot: faint dot to tap
+          ctx.fillStyle = 'rgba(0,0,0,0.18)';
+          ctx.beginPath(); ctx.arc(x, cy, Math.max(2, size * 0.12), 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
+  }
+
   // current row outline + cursor
   if (curRow) {
     const ry = y0 + (rows - curRow) * s;
+    // the current row's marker lines, in the marker's color
+    const mw = Math.max(4, s * 0.24);
+    for (const b of markerSlots()) {
+      const t = markers[b];
+      if (!t) continue;
+      const x = x0 + b * s;
+      ctx.fillStyle = '#fff'; ctx.fillRect(x - mw / 2 - 1, ry - 1, mw + 2, s + 2);
+      ctx.fillStyle = MARKERS[t].color;
+      if (t === 'dpn') {                           // dashed, so it reads as a break on dark or light yarn
+        const d = s / 4;
+        for (let k = 0; k < 4; k += 2) ctx.fillRect(x - mw / 2, ry + k * d + d / 2, mw, d);
+      } else ctx.fillRect(x - mw / 2, ry, mw, s);
+    }
     ctx.strokeStyle = getCss('--accent');
     ctx.lineWidth = 3;
     ctx.strokeRect(x0 - 3, ry - 1.5, cols * s + 6, s + 3);
@@ -717,7 +799,7 @@ function draw() {
     if (!showAll && n % 5 && n !== 1 && !isCur) continue;
     const x = x0 + c * s + s / 2;
     label(n, x, th / 2, 'center', isCur);
-    label(n, x, y0 + rows * s + th / 2, 'center', isCur);
+    label(n, x, y0 + rows * s + mb + th / 2, 'center', isCur);
   }
   $('zoomLabel').textContent = s + 'px';
 }
@@ -770,12 +852,43 @@ function updateStatus() {
   main.innerHTML = '<span>' + side +
     `Row <b>${row}</b> of ${rows} · Stitch <b>${col}</b> of ${cols} · ` +
     `${swatch(run.k)} <b>${esc(labelOf(run.k))}</b>: <b>${left}</b> ${left === 1 ? 'stitch' : 'stitches'} left in this color` +
-    (next ? `, then ${next.end - next.start + 1} × ${swatch(next.k)} ${esc(labelOf(next.k))}` : ', then end of row') + '</span>' + pct;
+    (next ? `, then ${next.end - next.start + 1} × ${swatch(next.k)} ${esc(labelOf(next.k))}` : ', then end of row') + '</span>' +
+    nextMarkerHtml(col, back) + pct;
   strip.innerHTML = `<span class="lbl">Row ${row}:</span>` + runs.map((u, i) => {
     const n = u.end - u.start + 1, lbl = labelOf(u.k);
     const text = lbl.length <= 4 ? `${n} ${esc(lbl)}` : n;
     return `<span class="chip${i < ri ? ' done' : ''}${i === ri ? ' cur' : ''}" title="${n} × ${esc(lbl)}">${swatch(u.k)}${text}</span>`;
   }).join('');
+}
+
+// "next marker" hint: stitches left (counting the current one) before reaching the next marker in this row
+function nextMarkerHtml(col, back) {
+  const m = markersOf();
+  const slots = markerSlots().filter(b => m[b]);
+  const b = back ? slots.filter(b => b < col).pop() : slots.find(b => b >= col);
+  if (b === undefined) return '';
+  const n = back ? col - b : b - col + 1;
+  return `<span class="mk-next">· ${markerSvg(m[b])} <b>${esc(MARKERS[m[b]].label)}</b> in <b>${n}</b> ${n === 1 ? 'stitch' : 'stitches'}</span>`;
+}
+
+/* ---------------- markers panel ---------------- */
+function renderMarkers() {
+  const ul = $('markerList'), m = markersOf();
+  ul.innerHTML = '';
+  for (const b of markerSlots().reverse()) {          // listed right to left, like the default order
+    const li = document.createElement('li');
+    li.innerHTML = `<span class="at">st ${b} | ${b + 1}</span>` +
+      (m[b] ? markerSvg(m[b]) : '<svg class="mk" width="16" height="16"></svg>');
+    const sel = document.createElement('select');
+    sel.title = `Marker between stitch ${b} and ${b + 1}`;
+    for (const t of MARKER_CYCLE) sel.add(new Option(t ? MARKERS[t].label : 'None', t));
+    sel.value = m[b] || '';
+    sel.addEventListener('change', () => setMarker(b, sel.value));
+    li.append(sel);
+    ul.append(li);
+  }
+  if (!markerSlots().length) ul.innerHTML = '<li class="hint">This chart is too narrow for markers.</li>';
+  $('resetMarkers').classList.toggle('hidden', !st.markers);
 }
 
 /* ---------------- legend ---------------- */
@@ -835,8 +948,8 @@ function fitZoom() {
   let s = st.zoom;
   for (let i = 0; i < 3; i++) {   // label margins depend on size; iterate a few times
     const fs = Math.max(9, Math.min(13, Math.round(s * 0.5)));
-    const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12;
-    s = Math.min((wrap.clientWidth - 40 - 2 * lw) / pat.cols, (wrap.clientHeight - 40 - 2 * th) / pat.rows);
+    const lw = Math.ceil(digits * fs * 0.62) + 14, th = fs + 12, mb = markerBand(s, pat.cols);
+    s = Math.min((wrap.clientWidth - 40 - 2 * lw) / pat.cols, (wrap.clientHeight - 40 - 2 * (th + mb)) / pat.rows);
   }
   setZoom(Math.floor(s));
 }
@@ -860,7 +973,7 @@ function loadPattern(name, values, fills, fromFile) {
   cv.classList.remove('hidden');
   $('side').classList.remove('hidden');
   $('controls').classList.remove('hidden');
-  renderPatternSelect(); renderLegend(); draw(); updateStatus();
+  renderPatternSelect(); renderLegend(); renderMarkers(); draw(); updateStatus();
   wrap.scrollLeft = 0; wrap.scrollTop = wrap.scrollHeight;   // start looking at row 1 (bottom)
   scrollToCursor();
   wrap.focus({ preventScroll: true });
@@ -1134,6 +1247,7 @@ $('resetBtn').onclick = () => {
   if (pat && confirm('Clear your progress on this pattern and start again from row 1?')) setP(0);
 };
 $('resetColors').onclick = () => { st.colors = {}; save(); renderLegend(); draw(); updateStatus(); };
+$('resetMarkers').onclick = () => { st.markers = null; save(); renderMarkers(); draw(); updateStatus(); };
 $('patternSelect').onchange = e => selectPattern(e.target.value);
 $('removeBtn').onclick = () => {
   if (!pat) return;
@@ -1199,8 +1313,18 @@ if (navigator.share) {
 cv.addEventListener('click', e => {
   if (!pat || !geom) return;
   const rect = cv.getBoundingClientRect();
-  const c = Math.floor((e.clientX - rect.left - geom.x0) / geom.s);
-  const r = Math.floor((e.clientY - rect.top - geom.y0) / geom.s);
+  const px = e.clientX - rect.left - geom.x0, py = e.clientY - rect.top;
+  // tap a marker slot (above or below the grid) to cycle its marker
+  if (geom.mb && ((py >= geom.y0 - geom.mb && py < geom.y0) || (py > geom.yBot && py <= geom.yBot + geom.mb))) {
+    const b = Math.round(px / geom.s / 5) * 5;
+    if (b > 0 && b < pat.cols && Math.abs(px - b * geom.s) <= Math.max(geom.mb / 2, geom.s)) {
+      const t = markersOf()[b] || '';
+      setMarker(b, MARKER_CYCLE[(MARKER_CYCLE.indexOf(t) + 1) % MARKER_CYCLE.length]);
+    }
+    return;
+  }
+  const c = Math.floor(px / geom.s);
+  const r = Math.floor((py - geom.y0) / geom.s);
   if (r < 0 || c < 0 || r >= pat.rows || c >= pat.cols) return;
   setP(indexOf(pat.rows - r, c + 1));
   wrap.focus();

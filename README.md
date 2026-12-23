@@ -11,6 +11,10 @@ It needs no install, build step, or internet connection: open `index.html` in a 
 - **Progress tracking.** Finished stitches fade out with a checkmark. The current row and stitch are highlighted.
 - **Color-run hints.** The status bar shows how many stitches are left in the current color and what comes next. It also shows the whole row as color runs, e.g. `8 A · 4 B · 8 A`.
 - **Double knit mode.** Even rows are worked right to left, starting above the last stitch of the row before. On back-side rows the chart shows reversed colors, so you don't have to swap them in your head.
+- **Stitch markers.** Each inner thick line (after stitch 5, 10, 15…) has a marker slot, shown above and below the chart. A slot can hold a purple, green or blue heart, a DPN break (where one double-pointed needle ends and the next begins), or nothing.
+  - **Defaults:** from right to left, purple heart, green heart, purple heart, DPN break, blue heart, purple heart. This order repeats on wider charts.
+  - **Changing them:** tap a marker on the chart to cycle through the options, or use the **Stitch markers** list in the side panel.
+  - **While knitting:** the current row's marker lines are drawn in the marker's colour, and the status bar counts the stitches to the next marker.
 - **Recoloring.** Click any swatch to change a color.
 - **Auto-save.** Progress, colors and settings are saved per pattern. A pattern list lets you switch between charts.
 - **Sync across devices.** Pick up on your phone exactly where you stopped on your computer (see below).
